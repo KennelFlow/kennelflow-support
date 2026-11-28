@@ -6,6 +6,7 @@ on:
       - kennelone-msstore-importer-ready-20261027
     paths:
       - .github/workflows/kennelone-msstore-dry-run.yml
+      - StoreAnalytics/**
 
 permissions:
   contents: read
