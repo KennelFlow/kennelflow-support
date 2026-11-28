@@ -1,3 +1,5 @@
+import {setTimeout as delay} from 'node:timers/promises';
+
 // Independent, least-privilege Microsoft Store install importer.
 // No account, kennel, billing, or subscription tables are accessed.
 const STORE_ID = '9N2X8HKZV2NN';
@@ -99,7 +101,7 @@ export async function getMicrosoftInstalls({token, startDate, endDate, fetcher =
   return {total, pages, storeId: STORE_ID, startDate, endDate};
 }
 
-export async function getMicrosoftDailyUsage({token, now = new Date(), days = 30, fetcher = fetch}) {
+export async function getMicrosoftDailyUsage({token, now = new Date(), days = 30, fetcher = fetch, wait = delay}) {
   if (!token) throw Error('Microsoft access token missing');
   if (days > 89) throw Error('Microsoft usage history is limited to 90 days');
   const {startDate, endDate} = reportWindow(now, days);
@@ -116,11 +118,24 @@ export async function getMicrosoftDailyUsage({token, now = new Date(), days = 30
       throw Error('Unexpected Microsoft usage pagination endpoint');
     }
     pages.add(url.href);
-    const response = await fetcher(url.href, {
+    const fetchPage = () => fetcher(url.href, {
       redirect: 'error',
       headers: {authorization: 'Bearer ' + token, accept: 'application/json'},
       signal: AbortSignal.timeout(30000)
     });
+    let response = await fetchPage();
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('retry-after');
+      const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : NaN;
+      const date = Number.isNaN(seconds) && retryAfter ? Date.parse(retryAfter) : NaN;
+      const backoff = Number.isFinite(seconds) ? seconds * 1000 :
+        Number.isFinite(date) ? Math.max(0, date - Date.now()) : 30000;
+      if (backoff <= 90000) {
+        await response.body?.cancel();
+        await wait(Math.max(1000, backoff));
+        response = await fetchPage();
+      }
+    }
     if (!response.ok) throw Error('Microsoft Store usage API failed (HTTP ' + response.status + ')');
     const payload = await response.json();
     const rows = payload.Value ?? payload.value;

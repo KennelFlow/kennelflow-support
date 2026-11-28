@@ -158,3 +158,20 @@ test('daily Windows usage preserves an unavailable device count and rejects dupl
   await assert.rejects(() => getMicrosoftDailyUsage({...options, fetcher:async () =>
     Response.json({Value:[row, row]})}), /Unexpected Microsoft Store usage row/);
 });
+
+test('usage waits for Microsoft Retry-After and retries the same request once', async () => {
+  const fetched = [];
+  const report = await getMicrosoftDailyUsage({
+    token:'mock',
+    wait:async milliseconds => assert.equal(milliseconds, 4000),
+    fetcher:async url => {
+      fetched.push(url);
+      return fetched.length === 1
+        ? new Response(null, {status:429, headers:{'Retry-After':'4'}})
+        : Response.json({Value:[]});
+    }
+  });
+  assert.equal(fetched.length, 2);
+  assert.equal(fetched[0], fetched[1]);
+  assert.deepEqual(report.daily, []);
+});
