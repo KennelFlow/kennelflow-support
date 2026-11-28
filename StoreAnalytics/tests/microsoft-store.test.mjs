@@ -19,6 +19,7 @@ test('Entra token request targets Microsoft and the required Store resource', as
     assert.equal(new URL(url).hostname, 'login.microsoftonline.com');
     assert.equal(new URL(url).pathname, '/' + guid + '/oauth2/token');
     assert.equal(options.method, 'POST');
+    assert.equal(options.redirect, 'error');
     assert.equal(options.body.get('grant_type'), 'client_credentials');
     assert.equal(options.body.get('resource'), 'https://manage.devcenter.microsoft.com');
     assert.equal(options.body.get('client_secret'), 'test-secret');
@@ -46,6 +47,7 @@ test('fetches Store installs for the correct ID, dates, and next page', async ()
   const fetcher=async(url, options)=>{
     calls++;
     assert.equal(options.headers.authorization,'Bearer mock-token');
+    assert.equal(options.redirect, 'error');
     if(calls===1) {
       const u=new URL(url);
       assert.equal(u.searchParams.get('applicationId'),storeId);
@@ -85,7 +87,10 @@ test('rejects unexpected product and invalid or ambiguous install count', async 
   for (const row of [
     {applicationId:'9NWRONG',successfulInstallCount:1},
     {applicationId:storeId,successfulInstallCount:-1},
-    {applicationId:storeId,successfulInstallCount:'not-a-number'}
+    {applicationId:storeId,successfulInstallCount:'not-a-number'},
+    {applicationId:storeId,successfulInstallCount:null},
+    {applicationId:storeId,successfulInstallCount:''},
+    {applicationId:storeId,successfulInstallCount:false}
   ]) {
     await assert.rejects(
       () => getMicrosoftInstalls({token:'mock',startDate:'2026-09-27',endDate:'2026-10-26',

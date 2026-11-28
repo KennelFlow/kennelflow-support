@@ -42,7 +42,7 @@ export async function getMicrosoftToken({ tenantId, clientId, clientSecret, fetc
   });
   const response = await fetcher(
     'https://login.microsoftonline.com/' + tenantId + '/oauth2/token',
-    {method: 'POST', headers: {'content-type': 'application/x-www-form-urlencoded'}, body, signal: AbortSignal.timeout(20000)}
+    {method: 'POST', redirect: 'error', headers: {'content-type': 'application/x-www-form-urlencoded'}, body, signal: AbortSignal.timeout(20000)}
   );
   if (!response.ok) throw Error('Microsoft Entra authentication failed (HTTP ' + response.status + ')');
   const result = await response.json();
@@ -76,6 +76,7 @@ export async function getMicrosoftInstalls({token, startDate, endDate, fetcher =
     if (seen.has(url.href)) throw Error('Repeated Microsoft Store report page');
     seen.add(url.href);
     const response = await fetcher(url.href, {
+      redirect: 'error',
       headers: {authorization: 'Bearer ' + token, accept: 'application/json'},
       signal: AbortSignal.timeout(30000)
     });
@@ -87,7 +88,8 @@ export async function getMicrosoftInstalls({token, startDate, endDate, fetcher =
       if (row.applicationId && String(row.applicationId).toUpperCase() !== STORE_ID) {
         throw Error('Microsoft Store returned a different app');
       }
-      const n = Number(row.successfulInstallCount);
+      const count = row.successfulInstallCount;
+      const n = typeof count === 'string' && /^\d+$/.test(count) ? Number(count) : count;
       if (!Number.isSafeInteger(n) || n < 0) throw Error('Invalid Microsoft Store install count');
       total += n;
       if (!Number.isSafeInteger(total)) throw Error('Microsoft Store install count overflow');
