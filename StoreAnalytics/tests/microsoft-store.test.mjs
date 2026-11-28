@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  reportWindow, getMicrosoftToken, getMicrosoftInstalls,
+  reportWindow, getMicrosoftToken, getMicrosoftInstalls, getMicrosoftDailyUsage,
   writeWindowsInstalls, syncWindowsStore
 } from '../src/microsoft-store.mjs';
 
@@ -144,4 +144,17 @@ test('API zero does not overwrite a previously verified Store count', async () =
   });
   assert.equal(res.total,0);assert.equal(res.saved,false);
   assert.equal(res.warning,'zero_count_requires_verification');
+});
+
+test('daily Windows usage preserves an unavailable device count and rejects duplicate dates', async () => {
+  const row = {date:'2026-11-26', applicationId:storeId, dailyActiveDevices:2, monthlyActiveDevices:null, dailySessionCount:4};
+  const options = {token:'mock', now:new Date('2026-11-28T00:00:00Z')};
+  const report = await getMicrosoftDailyUsage({...options, fetcher:async (url, init) => {
+    assert.equal(new URL(url).searchParams.get('groupby'), 'date');
+    assert.equal(init.redirect, 'error');
+    return Response.json({Value:[row]});
+  }});
+  assert.deepEqual(report.daily, [{date:row.date, dailyActiveDevices:2, monthlyActiveDevices:null, dailySessionCount:4}]);
+  await assert.rejects(() => getMicrosoftDailyUsage({...options, fetcher:async () =>
+    Response.json({Value:[row, row]})}), /Unexpected Microsoft Store usage row/);
 });

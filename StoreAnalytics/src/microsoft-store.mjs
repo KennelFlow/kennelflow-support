@@ -99,6 +99,51 @@ export async function getMicrosoftInstalls({token, startDate, endDate, fetcher =
   return {total, pages, storeId: STORE_ID, startDate, endDate};
 }
 
+export async function getMicrosoftDailyUsage({token, now = new Date(), days = 30, fetcher = fetch}) {
+  if (!token) throw Error('Microsoft access token missing');
+  if (days > 89) throw Error('Microsoft usage history is limited to 90 days');
+  const {startDate, endDate} = reportWindow(now, days);
+  const path = '/v1.0/my/analytics/usagedaily';
+  const initial = new URL(path, RESOURCE);
+  initial.search = new URLSearchParams({applicationId: STORE_ID, startDate, endDate, groupby: 'date'});
+  const pages = new Set();
+  const daily = new Map();
+  let next = initial.href;
+  while (next) {
+    const url = new URL(next);
+    if (url.origin !== RESOURCE || url.pathname !== path || url.username || url.password ||
+        pages.has(url.href) || pages.size >= 20) {
+      throw Error('Unexpected Microsoft usage pagination endpoint');
+    }
+    pages.add(url.href);
+    const response = await fetcher(url.href, {
+      redirect: 'error',
+      headers: {authorization: 'Bearer ' + token, accept: 'application/json'},
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!response.ok) throw Error('Microsoft Store usage API failed (HTTP ' + response.status + ')');
+    const payload = await response.json();
+    const rows = payload.Value ?? payload.value;
+    if (!Array.isArray(rows)) throw Error('Microsoft Store usage report has no data array');
+    for (const row of rows) {
+      const {date, applicationId} = row;
+      if (applicationId !== STORE_ID || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          date < startDate || date > endDate || daily.has(date)) {
+        throw Error('Unexpected Microsoft Store usage row');
+      }
+      const {dailyActiveDevices = null, monthlyActiveDevices = null, dailySessionCount = null} = row;
+      for (const value of [dailyActiveDevices, monthlyActiveDevices, dailySessionCount]) {
+        if (value !== null && (!Number.isSafeInteger(value) || value < 0)) {
+          throw Error('Invalid Microsoft Store usage count');
+        }
+      }
+      daily.set(date, {date, dailyActiveDevices, monthlyActiveDevices, dailySessionCount});
+    }
+    next = payload['@nextLink'] ?? payload.nextLink;
+  }
+  return {startDate, endDate, daily: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date))};
+}
+
 export async function writeWindowsInstalls(db, report) {
   if (!Number.isSafeInteger(report.total) || report.total < 0) throw Error('Invalid report count');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(report.endDate)) throw Error('Invalid report end date');
