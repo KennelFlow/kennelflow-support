@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     env:
+      MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+      MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+      MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
       NEON_STORE_REPORTING_DATABASE_URL: ${{ secrets.NEON_STORE_REPORTING_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -57,3 +60,11 @@ jobs:
             await client.end();
           }
           NODE
+      - name: Run importer tests
+        run: npm test --prefix StoreAnalytics
+      - name: Fetch actual Microsoft Store installs without writing
+        env:
+          MSSTORE_DRY_RUN: '1'
+        run: npm run sync --prefix StoreAnalytics
+      - name: Fetch actual Microsoft Store usage without writing
+        run: node StoreAnalytics/src/run.mjs --usage
